@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Incoming Boss — Editable</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: #0f1724;
+            color: #e6eef8;
+            font-family: Inter, sans-serif;
+        }
+
+        .mono {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .highlight {
+            background: #facc15;
+            color: #000;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-6">
+    <div class="max-w-6xl mx-auto">
+        <h1 class="text-2xl font-bold mb-4">Incoming Boss — Editable</h1>
+        <div id="list" class="space-y-2"></div>
+        <h2 class="text-xl mt-6">Boss Log</h2>
+        <div id="log" class="space-y-1 text-sm"></div>
+    </div>
+
+    <script>
+        const API_FETCH = "/.netlify/functions/fetchBosses";
+        const API_UPDATE = "/.netlify/functions/updateBoss";
+
+        let DATA = [];
+        let LOGS = [];
+
+        // Helpers
+        const pad = (n) => String(n).padStart(2, "0");
+        const diffHMS = (ms) => { if (ms <= 0) return "00:00:00"; const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const sec = s % 60; return `${pad(h)}:${pad(m)}:${pad(sec)}`; };
+        const fmtTime = (d) => { if (!d) return "-"; const hh = d.getHours() % 12 || 12; const mm = pad(d.getMinutes()); const am = d.getHours() >= 12 ? "PM" : "AM"; return `${hh}:${mm} ${am}`; };
+        const $ = (s) => document.querySelector(s);
+        function escapeHtml(s) { if (!s) return ""; return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"); }
+
+        // Load data from API
+        async function loadData() {
+            const res = await fetch(API_FETCH);
+            DATA = await res.json();
+            render();
+        }
+
+        // Save change to API
+        async function updateBoss(id, column, value) {
+            await fetch(API_UPDATE, {
+                method: "POST",
+                body: JSON.stringify({ id, column, value })
+            });
+            if (column === "G" && value) LOGS.push(`${DATA.find(b => b.id === id).name} bị tiêu diệt lúc ${new Date().toLocaleTimeString()}`);
+            loadData();
+        }
+
+        // Render table
+        function render() {
+            const now = new Date();
+            list.innerHTML = DATA.map(b => {
+                const death = b.death ? new Date(b.death) : null;
+                const respawn = death ? new Date(death.getTime() + (b.resetMinutes || 480) * 60000) : null;
+                const leftMs = respawn ? respawn - now : null;
+                let cd = leftMs !== null ? diffHMS(leftMs) : "--:--:--";
+                let cls = "";
+                if (b.chance >= 100) cls = "highlight"; // nổi bật nếu 100%
+
+                return `
+        <div class="grid grid-cols-12 gap-3 items-center rounded-2xl bg-slate-800/50 px-3 py-3 border border-slate-700 ${cls}">
+          <div class="col-span-3 flex items-center gap-3">
+            <div class="w-12 h-12 rounded-xl bg-slate-700 flex items-center justify-center text-lg">${escapeHtml(b.img || "")}</div>
+            <div>
+              <div class="font-semibold text-slate-100">${escapeHtml(b.name)}</div>
+              <div class="text-sm text-slate-400">${escapeHtml(b.location)}</div>
+              <div class="text-xs text-slate-400 mt-1">Reset: <span class="font-mono">${b.resetMinutes}</span> min</div>
+            </div>
+          </div>
+
+          <div class="col-span-2 mono text-slate-200">
+            ${death ? fmtTime(death) : "-"}
+            <button onclick="editDeath('${b.id}')">Edit</button>
+          </div>
+
+          <div class="col-span-2 mono text-amber-300">${respawn ? fmtTime(respawn) : "-"}</div>
+
+          <div class="col-span-2">
+            <span class="inline-block px-2 py-1 rounded-lg font-mono font-semibold bg-emerald-600 text-white">${cd}</span>
+          </div>
+
+          <div class="col-span-2">
+            <input value="${b.chance}" type="number" min="0" max="100" onchange="updateBoss('${b.id}','F',this.value)" class="w-full bg-slate-700/40 rounded px-2 py-1 text-sm text-slate-100"/>
+          </div>
+        </div>
+        `;
+            }).join("");
+            logRender();
+        }
+
+        function logRender() {
+            log.innerHTML = LOGS.map(l => `<div>${l}</div>`).join("");
+        }
+
+        // Edit death
+        function editDeath(id) {
+            const val = prompt("Nhập thời gian chết (yyyy-mm-ddThh:mm) hoặc để trống để clear:");
+            if (val === null) return;
+            updateBoss(id, "G", val || "");
+        }
+
+        loadData();
+        setInterval(render, 1000);
+    </script>
+</body>
+</html>
